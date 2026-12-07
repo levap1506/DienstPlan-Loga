@@ -106,14 +106,31 @@ class LogaAuth {
             $version = $this->runtimeConfig['logaVersion'];
             $moduleBase = LOGA_BASE_URL . "bts/{$version}/Login/";
 
-            // Build GWT-RPC login payload
+            // Build GWT-RPC login payload.
+            // Since the LOGA server-side hotfix of 2026-12-01 (build
+            // 20261105103640894) getLoginResponse takes 5 Strings + 2 booleans.
+            // LOGA_PASSWORD already holds the Base64-encoded password (the value
+            // the LOGA web client sends), so it is passed through unchanged.
             $payload = "7|1|9|{$moduleBase}|{$this->runtimeConfig['loginStrongName']}|_|getLoginResponse|a|Z|"
-                     . LOGA_USERNAME . "|" . LOGA_PASSWORD . "||1|2|3|4|5|5|5|5|5|6|7|8|9|9|0|";
+                     . LOGA_USERNAME . "|" . LOGA_PASSWORD
+                     . "||1|2|3|4|7|5|5|5|5|5|6|6|7|8|9|9|9|0|0|";
 
             $loginUrl = LOGA_BASE_URL . "bts/{$version}/Login/LoginSrv";
 
             // Send login request (capture headers for JSESSIONID)
             $response = $this->client->gwtRequest($loginUrl, $payload, 'login', true, '', $this->runtimeConfig);
+
+            // A JSESSIONID is set even when LOGA rejects the credentials, so check
+            // the GWT answer before treating the login as successful.
+            if (preg_match('/login\.error\.([a-zA-Z0-9_.]+)/', $response, $errMatch)
+                && !str_starts_with($errMatch[1], 'ok')) {
+                $this->logger->error("Login rejected by LOGA: {$errMatch[1]}", 'LogaAuth');
+                return '';
+            }
+            if (preg_match('~//EX\[~', $response)) {
+                $this->logger->error("Login RPC rejected (//EX)", 'LogaAuth');
+                return '';
+            }
 
             // Extract initial JSESSIONID from Set-Cookie header
             if (!preg_match('/Set-Cookie:\s*JSESSIONID=([^;]+)/i', $response, $m)) {

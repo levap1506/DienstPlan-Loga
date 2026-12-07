@@ -366,6 +366,10 @@ class LogaClient:
         module_base = urljoin(
             self.base_url, f"bts/{self.runtime.loga_version}/Login/"
         )
+        # Since the LOGA server-side hotfix of 2026-12-01 (build
+        # 20261105103640894) getLoginResponse takes 5 Strings + 2 booleans.
+        # `password` must already be the Base64-encoded password, i.e. the value
+        # the LOGA web client sends (LOGA_PASSWORD in .env is stored that way).
         strings = [
             module_base,
             self.runtime.login_strong_name,
@@ -379,7 +383,7 @@ class LogaClient:
         ]
         payload = (
             "7|1|9|" + "|".join(gwt_escape(item) for item in strings)
-            + "|1|2|3|4|5|5|5|5|5|6|7|8|9|9|0|"
+            + "|1|2|3|4|7|5|5|5|5|5|6|6|7|8|9|9|9|0|0|"
         )
         login_url = urljoin(
             self.base_url,
@@ -397,6 +401,9 @@ class LogaClient:
         self._raise_for_status(response, "autentificare")
         if "//EX" in response.text[:20]:
             raise LogaError("LOGA a respins autentificarea (raspuns GWT //EX).")
+        error_match = re.search(r"login\.error\.([a-zA-Z0-9_.]+)", response.text)
+        if error_match and not error_match.group(1).startswith("ok"):
+            raise LogaError("LOGA a respins autentificarea: " + error_match.group(1))
         if not self.session.cookies.get("JSESSIONID"):
             raise LogaError("LoginSrv nu a returnat cookie-ul JSESSIONID.")
 
