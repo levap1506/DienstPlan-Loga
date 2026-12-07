@@ -471,6 +471,8 @@ class LogaShiftPusher {
                         'timeFrom'    => self::normalizeTime($interval['timeFrom'] ?? null),
                         'timeTo'      => self::normalizeTime($interval['timeTo'] ?? null),
                         'endsNextDay' => !empty($interval['endsNextDay']),
+                        'objsId'      => $shift['objsId'] ?? null,
+                        'objsMan'     => $shift['objsMan'] ?? null,
                     ];
                 }
                 if (!empty($shifts)) {
@@ -533,6 +535,14 @@ class LogaShiftPusher {
             // de la alte abteilungen. Pentru restul păstrăm exact logica veche:
             // se șterge tot ce nu e protejat și se adaugă ce se așteaptă.
             if (!$preserveForeign) {
+                // Never touch a day that contains a shift from another object
+                // (e.g. Anästhesie's R2). Those shifts cannot be re-created
+                // through this department's planshifts context.
+                if (self::hasForeignShift($currentLogaShiftsForDate)) {
+                    $startDate->modify('+1 day');
+                    continue;
+                }
+
                 if ($pnr !== null && $this->hasProtectedOverrideShift($pnr, $dateStr, $currentLogaShiftsForDate)) {
                     $startDate->modify('+1 day');
                     continue;
@@ -674,6 +684,31 @@ class LogaShiftPusher {
     }
 
     /**
+     * Whether a shift belongs to another LOGA object/department (e.g. the
+     * Anästhesie R2 with objsId VSÄDAINS). Such shifts are visible in the
+     * person's plan but are read-only for this department: the planshifts API
+     * rejects re-adding them, so deleting them is irreversible. They must be
+     * treated like unknown/foreign shifts.
+     */
+    private static function isForeignShift($shift): bool {
+        if (!is_array($shift)) {
+            return false;
+        }
+        $objsId = trim((string)($shift['objsId'] ?? ''));
+        return $objsId !== '' && strcasecmp($objsId, LOGA_OBJS_ID) !== 0;
+    }
+
+    /** Whether any shift in the list belongs to another object/department. */
+    private static function hasForeignShift(array $shifts): bool {
+        foreach ($shifts as $shift) {
+            if (self::isForeignShift($shift)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
      * Whether the pusher is allowed to delete this shift.
      *
      * Only shift codes the pusher itself can create are managed. Everything
@@ -681,6 +716,11 @@ class LogaShiftPusher {
      * therefore preserved, even if it happens to be mapped to a cellvalue.
      */
     private function isManagedShift($shift): bool {
+        // Shifts from another object (e.g. Anästhesie) are never ours to edit,
+        // even when their shortcut looks like one we normally manage (R2).
+        if (self::isForeignShift($shift)) {
+            return false;
+        }
         $shortcut = strtoupper(self::shortcutOf($shift));
         if ($shortcut === '') {
             return false;

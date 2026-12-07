@@ -102,9 +102,15 @@ if (!defined('LOGA_MULTI_DEPARTMENT_PNRS')) {
 if (!defined('LOGA_SPLIT_CREATE_ENABLED')) {
     define('LOGA_SPLIT_CREATE_ENABLED', (bool)($_ENV['LOGA_SPLIT_CREATE_ENABLED'] ?? true));
 }
+// Object short id of the local department (institution-specific). Used to tell
+// the pusher's own shifts from shifts of other departments (e.g. Anästhesie's
+// VSÄDAINS), which must never be deleted or overwritten.
+if (!defined('LOGA_OBJS_ID')) {
+    define('LOGA_OBJS_ID', $_ENV['LOGA_OBJS_ID'] ?? 'VSÄDNCH');
+}
 // Object short id used by the split Mask action (institution-specific).
 if (!defined('LOGA_SPLIT_OBJS_ID')) {
-    define('LOGA_SPLIT_OBJS_ID', $_ENV['LOGA_SPLIT_OBJS_ID'] ?? 'VSÄDNCH');
+    define('LOGA_SPLIT_OBJS_ID', $_ENV['LOGA_SPLIT_OBJS_ID'] ?? LOGA_OBJS_ID);
 }
 
 // ── Mask bootstrap (required before ANY Mask privateRPC) ───────────────────
