@@ -551,25 +551,8 @@ class LogaProcessor {
      * Call internal DienstPlan API (for updating calendar entries).
      */
     public function callInternalApi(string $action, array $params, bool $isApiCall = false): array {
-        if ($isApiCall && function_exists('handleUpdateCalendar')) {
-            // Direct call when running inside api.php context
-            $_POST['optionData'] = $params['optionData'];
-            $_POST['targetDatum'] = $params['targetDatum'];
-            $_POST['targetPerson'] = $params['targetPerson'];
-            // Split (Dienstsplit) metadata — optional
-            foreach (['splitId', 'splitOrder', 'timeFrom', 'timeTo', 'endsNextDay'] as $splitKey) {
-                $_POST[$splitKey] = $params[$splitKey] ?? null;
-            }
-
-            ob_start();
-            handleUpdateCalendar();
-            $output = ob_get_clean();
-            $response = json_decode($output, true);
-
-            if (!$response) {
-                throw new \RuntimeException("Invalid API response from direct call");
-            }
-            return $response;
+        if ($action === 'update_calendar') {
+            return $this->callUpdateCalendarDirect($params);
         }
 
         // HTTP call for standalone mode
@@ -608,6 +591,66 @@ class LogaProcessor {
         }
 
         return $decoded;
+    }
+
+    /**
+     * Apply a calendar update in-process using the shared update helpers.
+     * Works both inside api.php requests and from CLI (cron) without loopback HTTP.
+     */
+    private function callUpdateCalendarDirect(array $params): array {
+        global $conn, $isLoggedIn, $APP_CONFIG;
+
+        require_once dirname(__DIR__) . '/calendar_update_helpers.php';
+        if (!function_exists('dp_get_config')) {
+            require_once dirname(__DIR__) . '/config/config.php';
+        }
+
+        $conn = $this->conn;
+        $isLoggedIn = true;
+        if (empty($APP_CONFIG) && function_exists('dp_get_config')) {
+            $APP_CONFIG = dp_get_config();
+        }
+
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
+        }
+        if (!isset($_SESSION['role'])) {
+            $_SESSION['role'] = 2;
+        }
+        if (empty($_SESSION['member_id'])) {
+            $adminResult = $this->conn->query("SELECT id FROM user WHERE role = 2 ORDER BY id LIMIT 1");
+            $adminRow = $adminResult ? $adminResult->fetch_assoc() : null;
+            $_SESSION['member_id'] = $adminRow ? (int)$adminRow['id'] : 1;
+        }
+
+        $_POST = [
+            'optionData'   => $params['optionData'],
+            'targetDatum'  => $params['targetDatum'],
+            'targetPerson' => $params['targetPerson'],
+        ];
+        // Split (Dienstsplit) metadata — optional
+        foreach (['splitId', 'splitOrder', 'timeFrom', 'timeTo', 'endsNextDay'] as $splitKey) {
+            $_POST[$splitKey] = $params[$splitKey] ?? null;
+        }
+
+        ob_start();
+        try {
+            handleUpdateCalendar();
+            $output = ob_get_clean();
+        } catch (\Throwable $e) {
+            ob_end_clean();
+            throw new \RuntimeException($e->getMessage(), 0, $e);
+        }
+
+        $response = json_decode($output, true);
+        if (!is_array($response)) {
+            throw new \RuntimeException("Invalid API response from direct call");
+        }
+        if (isset($response['error'])) {
+            throw new \RuntimeException($response['error']);
+        }
+
+        return $response;
     }
 
     /**

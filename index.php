@@ -232,6 +232,14 @@ function executeMode(string $mode, string $dateFrom, string $dateTo, bool $force
         session_write_close();
     }
 
+    // CLI/cron has no session; use an existing admin user for history fields.
+    if (PHP_SAPI === 'cli' && empty($_SESSION['member_id'])) {
+        $adminResult = $conn->query("SELECT id FROM user WHERE role = 2 ORDER BY id LIMIT 1");
+        $adminRow = $adminResult ? $adminResult->fetch_assoc() : null;
+        $_SESSION['role'] = 2;
+        $_SESSION['member_id'] = $adminRow ? (int)$adminRow['id'] : 1;
+    }
+
     $outputContext = match ($context) {
         'cli'     => 'cli',
         'api'     => 'api',

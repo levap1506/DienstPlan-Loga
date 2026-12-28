@@ -103,10 +103,12 @@ class LogaRuntimeConfig {
                 $this->logger->debug("XSRF permutation: {$xsrfPerm}", 'RuntimeConfig');
             }
 
-            $l2MainCache = $this->client->get(
-                $this->buildModuleUrl($config['logaVersion'], 'L2Main', $config['xsrfPermutation'] . '.cache.js')
+            $l2MainWindow = $this->client->getWindowAround(
+                $this->buildModuleUrl($config['logaVersion'], 'L2Main', $config['xsrfPermutation'] . '.cache.js'),
+                'getNewXsrfToken',
+                1200
             );
-            $xsrfStrong = $this->extractXsrfStrongName($l2MainCache);
+            $xsrfStrong = $l2MainWindow !== null ? $this->extractXsrfStrongName($l2MainWindow) : null;
             if ($xsrfStrong) {
                 $config['xsrfStrongName'] = $xsrfStrong;
                 $this->logger->debug("XSRF strong name: {$xsrfStrong}", 'RuntimeConfig');

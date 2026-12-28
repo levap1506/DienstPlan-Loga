@@ -287,6 +287,73 @@ class LogaClient {
         return $response;
     }
 
+    /**
+     * Fetch a URL and return only a window around the first occurrence of a
+     * needle. Large GWT cache.js bundles can exceed 90 MB, so loading the whole
+     * response into memory would exhaust PHP's memory_limit.
+     */
+    public function getWindowAround(string $url, string $needle, int $before = 1200, int $after = 0): ?string {
+        $ch = curl_init($url);
+        $tail = '';
+        $window = null;
+        $needleLen = strlen($needle);
+        $keep = $before + $needleLen - 1;
+        $targetLen = $before + $needleLen + $after;
+
+        $options = [
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_CONNECTTIMEOUT => 10,
+            CURLOPT_ENCODING       => '',
+            CURLOPT_SSL_VERIFYPEER => false,
+            CURLOPT_USERAGENT      => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
+            CURLOPT_HTTPHEADER     => [
+                'Accept: text/html,application/javascript,*/*',
+                'Accept-Language: de,de-DE;q=0.9,en;q=0.8',
+            ],
+            CURLOPT_WRITEFUNCTION  => function ($ch, string $chunk) use (&$tail, &$window, $needle, $needleLen, $before, $keep, $targetLen): int {
+                if ($window !== null) {
+                    $window .= $chunk;
+                    return strlen($window) >= $targetLen ? 0 : strlen($chunk);
+                }
+
+                $combined = $tail . $chunk;
+                $pos = strpos($combined, $needle);
+                if ($pos === false) {
+                    $tail = strlen($combined) > $keep ? substr($combined, -$keep) : $combined;
+                    return strlen($chunk);
+                }
+
+                $start = max(0, $pos - $before);
+                $window = substr($combined, $start);
+                return strlen($window) >= $targetLen ? 0 : strlen($chunk);
+            },
+        ];
+        curl_setopt_array($ch, $options);
+
+        curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $error = curl_error($ch);
+        $errno = curl_errno($ch);
+        curl_close($ch);
+
+        if ($httpCode >= 400) {
+            throw new RuntimeException("GET HTTP {$httpCode} for {$url}");
+        }
+        if ($window === null) {
+            if ($error) {
+                throw new RuntimeException("GET failed for {$url}: {$error}");
+            }
+            return null;
+        }
+        // Stopping the transfer from the write callback reports CURLE_WRITE_ERROR.
+        if ($errno !== 0 && $errno !== 23) {
+            throw new RuntimeException("GET failed for {$url}: {$error}");
+        }
+
+        return $window;
+    }
+
     // ─── Header Builders ────────────────────────────────────────────────────
 
     /**
