@@ -30,7 +30,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, time as datetime_time
 from pathlib import Path
 from typing import Any, Iterable, Iterator, Mapping
-from urllib.parse import quote, urljoin, urlparse
+from urllib.parse import quote, unquote, urljoin, urlparse
 from zoneinfo import ZoneInfo
 
 try:
@@ -85,6 +85,23 @@ PERSONAL_CLOUD_SECURITY_ID = "LMAWADOK"
 PERSONAL_CLOUD_MASK_STRONG = "F1C5C884A8703093699563FBFF8FBC6F"
 PERSONAL_CLOUD_MASK_APP = "LOGA3"
 PERSONAL_CLOUD_MASK_CONTEXT = "L3DASHB"
+PERSONAL_CLOUD_MAX_PROBE = 5000
+PERSONAL_CLOUD_MAX_MISSES = 3
+MONTH_NAME_TO_NUMBER = {
+    "januar": 1,
+    "februar": 2,
+    "märz": 3,
+    "maerz": 3,
+    "april": 4,
+    "mai": 5,
+    "juni": 6,
+    "juli": 7,
+    "august": 8,
+    "september": 9,
+    "oktober": 10,
+    "november": 11,
+    "dezember": 12,
+}
 LOG = logging.getLogger("loga3")
 
 
@@ -106,6 +123,38 @@ def safe_name(value: Any, fallback: str = "document") -> str:
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"_+", "_", text).strip(" ._")
     return text[:180] or fallback
+
+
+def parse_content_disposition_filename(value: str | None) -> str | None:
+    """Extrage numele fisierului din headerul Content-Disposition."""
+    if not value:
+        return None
+    match = re.search(r"filename\*\s*=\s*(?:UTF-8''|utf-8'')([^;]+)", value, re.I)
+    if match:
+        return unquote(match.group(1).strip().strip('"'))
+    match = re.search(r'filename\s*=\s*"?([^";]+)"?', value, re.I)
+    if match:
+        return unquote(match.group(1).strip())
+    return None
+
+
+def parse_document_year_month(filename: str) -> str | None:
+    """Deduce YYYY-MM din numele LOGA (ex. ..._Dezember_2026.pdf)."""
+    match = re.search(
+        r"(Januar|Februar|März|Maerz|April|Mai|Juni|Juli|August|"
+        r"September|Oktober|November|Dezember)[_\s-]+(20\d{2})",
+        filename,
+        re.I,
+    )
+    if match:
+        month = MONTH_NAME_TO_NUMBER.get(match.group(1).lower())
+        if month:
+            return f"{match.group(2)}-{month:02d}"
+    # Fallback: nume care contin direct anul si luna (ex. 2026-12 / 2026_12).
+    match = re.search(r"(20\d{2})[-_](0[1-9]|1[0-2])", filename)
+    if match:
+        return f"{match.group(1)}-{match.group(2)}"
+    return None
 
 
 def parse_year_month(value: str) -> tuple[int, int]:
@@ -784,32 +833,137 @@ class GeneratedDocuments:
         )
         return self._cloud_instance
 
+    @staticmethod
+    def _cloud_file_params(file_id: str) -> dict[str, str]:
+        return {
+            "key": file_id,
+            "contentType": "FILE",
+            "securityType": "PERSONAL",
+            "disk": "false",
+            "searchDirDifEncoding": "false",
+            "crop": "false",
+            "ts": str(int(time.time())),
+        }
+
+    def _cloud_file_head(self, file_id: str) -> tuple[str, int] | None:
+        """HEAD pe private/files: intoarce (nume real, dimensiune) sau None."""
+        response = self.client.request(
+            "HEAD",
+            "private/files",
+            params=self._cloud_file_params(file_id),
+            expected=f"HEAD fisier {file_id}",
+        )
+        content_type = (response.headers.get("Content-Type") or "").lower()
+        filename = parse_content_disposition_filename(
+            response.headers.get("Content-Disposition")
+        )
+        if not filename or "text/plain" in content_type:
+            return None
+        try:
+            size = int(response.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = 0
+        return filename, size
+
     def _download_cloud_file(self, file_id: str, title: str) -> Response:
-        self._open_cloud_mask()
-        self._cloud_action(
-            "archiveFile",
-            11,
-            f"2yx|{file_id}|1|2|3|4|5|6|2|7|8|9|8|1|10|7|11|",
-        )
-        self._cloud_action(
-            "saveFileAccessInfo",
-            13,
-            f"2yx|{file_id}|2xx|8pa|1|2|3|4|5|6|2|7|8|9|8|2|10|7|11|12|13|1|",
-        )
         return self.client.request(
             "GET",
             "private/files",
-            params={
-                "key": file_id,
-                "contentType": "FILE",
-                "securityType": "PERSONAL",
-                "disk": "false",
-                "searchDirDifEncoding": "false",
-                "crop": "false",
-                "ts": str(int(time.time())),
-            },
+            params=self._cloud_file_params(file_id),
             expected=f"download {title}",
         )
+
+    def _sync_cloud_documents(self, verify_all: bool = False) -> dict[str, int]:
+        self._open_cloud_mask()
+        entries: list[dict[str, Any]] = []
+        misses = 0
+        for file_id in range(PERSONAL_CLOUD_MAX_PROBE):
+            head = self._cloud_file_head(str(file_id))
+            if head is None:
+                misses += 1
+                if misses >= PERSONAL_CLOUD_MAX_MISSES:
+                    break
+                continue
+            misses = 0
+            filename, size = head
+            entries.append(
+                {
+                    "key": str(file_id),
+                    "filename": filename,
+                    "size": size,
+                }
+            )
+            time.sleep(0.02)
+
+        LOG.info("Documente gasite prin dashboard: %d", len(entries))
+        counts = {
+            "new": 0,
+            "updated": 0,
+            "unchanged": 0,
+            "duplicate-reused": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
+
+        # Numele LOGA se pot repeta (ex. Abrechnung + Rückrechnung in aceeasi
+        # luna). Cand dimensiunile difera, adaugam dimensiunea la nume; altfel
+        # adaugam indexul cheii pentru a nu pierde niciun fisier.
+        name_counts: dict[str, int] = {}
+        for entry in entries:
+            name_counts[entry["filename"]] = name_counts.get(entry["filename"], 0) + 1
+        size_by_filename: dict[str, set[int]] = {}
+        for entry in entries:
+            size_by_filename.setdefault(entry["filename"], set()).add(entry["size"])
+
+        for index, entry in enumerate(entries, 1):
+            filename = entry["filename"]
+            size = entry["size"]
+            display_title = filename
+            base = Path(filename)
+            if name_counts.get(filename, 0) > 1:
+                if len(size_by_filename.get(filename, set())) > 1:
+                    suffix = f"__{size}"
+                else:
+                    suffix = f"__{entry['key']}"
+                display_title = safe_name(f"{base.stem}{suffix}{base.suffix}")
+            year_month = parse_document_year_month(filename) or "unknown-month"
+            relative = Path("generated") / year_month / safe_name(display_title)
+            metadata = {
+                "source": "dashboard",
+                "filename": filename,
+                "size": size,
+            }
+            fingerprint = stable_fingerprint(metadata)
+            if not verify_all and self.store.can_skip(relative, fingerprint):
+                counts["skipped"] += 1
+                LOG.info(
+                    "[%d/%d] neschimbat (metadata): %s",
+                    index,
+                    len(entries),
+                    display_title,
+                )
+                continue
+            try:
+                response = self._download_cloud_file(entry["key"], filename)
+                temporary = self._write_download(response, display_title)
+                result = self.store.ingest(
+                    temporary, relative, metadata, fingerprint
+                )
+                counts[result.status] = counts.get(result.status, 0) + 1
+                LOG.info(
+                    "[%d/%d] %s: %s",
+                    index,
+                    len(entries),
+                    result.status,
+                    result.target,
+                )
+            except LogaError as exc:
+                counts["errors"] += 1
+                LOG.error(
+                    "[%d/%d] %s: %s", index, len(entries), display_title, exc
+                )
+            time.sleep(0.1)
+        return counts
 
     def sync(
         self,
@@ -821,15 +975,23 @@ class GeneratedDocuments:
     ) -> dict[str, int]:
         if source == "auto":
             source = "talent" if man and ak and pnr else "dashboard"
+        if source == "dashboard":
+            return self._sync_cloud_documents(verify_all=verify_all)
         if source == "talent":
             if not (man and ak and pnr):
                 raise LogaError("Sursa talent necesita --man, --ak si --pnr.")
             documents = list(self._talent_documents(man, ak, pnr))
         else:
-            self._open_cloud_mask()
-            documents = list(self._dashboard_documents())
+            raise LogaError(f"Sursa necunoscuta: {source}")
 
-        counts = {"new": 0, "updated": 0, "unchanged": 0, "skipped": 0, "errors": 0}
+        counts = {
+            "new": 0,
+            "updated": 0,
+            "unchanged": 0,
+            "duplicate-reused": 0,
+            "skipped": 0,
+            "errors": 0,
+        }
         LOG.info("Documente gasite prin %s: %d", source, len(documents))
         for index, document in enumerate(documents, 1):
             if not verify_all and self.store.can_skip(document.relative, document.fingerprint):
@@ -837,14 +999,9 @@ class GeneratedDocuments:
                 LOG.info("[%d/%d] neschimbat (metadata): %s", index, len(documents), document.title)
                 continue
             try:
-                if document.cloud_file_id is not None:
-                    response = self._download_cloud_file(
-                        document.cloud_file_id, document.title
-                    )
-                else:
-                    response = self.client.request(
-                        "GET", document.download_url, expected=f"download {document.title}"
-                    )
+                response = self.client.request(
+                    "GET", document.download_url, expected=f"download {document.title}"
+                )
                 temporary = self._write_download(response, document.title)
                 result = self.store.ingest(
                     temporary, document.relative, document.metadata, document.fingerprint
@@ -1747,6 +1904,15 @@ def run_self_test() -> None:
     ]
     assert last_completed_month(date(2026, 8, 9)) == (2026, 7)
     assert safe_name('a<b>:c?.pdf') == "a_b_c_.pdf"
+    assert (
+        parse_content_disposition_filename(
+            "attachment; filename=\"Abrechnung%20AN%20Standard_Dezember_2026.pdf\"; "
+            "filename*=UTF-8''Abrechnung%20AN%20Standard_Dezember_2026.pdf"
+        )
+        == "Abrechnung AN Standard_Dezember_2026.pdf"
+    )
+    assert parse_document_year_month("Abrechnung AN Standard_Dezember_2026.pdf") == "2026-12"
+    assert parse_document_year_month("Meldebescheinigung Zusatzversorgung AN_März_2025.pdf") == "2025-03"
     rendered = render_template("{{YEAR}}-{{MONTH}}", {"YEAR": "2026", "MONTH": "07"})
     assert rendered == "2026-07"
     assert gwt_escape("a|b\\c") == "a\\!b\\\\c"

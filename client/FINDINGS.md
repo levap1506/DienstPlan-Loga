@@ -261,7 +261,16 @@ GET  private/files?key=<fileId>&contentType=FILE&securityType=PERSONAL&disk=fals
   `actionMask` cu `rpc-context-msk: LMADOKMT`.
 
 Clientul Python (`loga3_downloader.py generated`) folosește acum acest flux
-pentru `--source dashboard`.
+pentru `--source dashboard`:
+
+- după `openMask`, fișierele au chei locale contigue `0..N-1`; clientul face
+  `HEAD private/files?key=<i>` până la primul `NO_FILE`;
+- numele real și luna/anul se extrag din `Content-Disposition`
+  (`Abrechnung AN Standard_Dezember_2026.pdf` → `2026-12/`);
+- fișierele se descarcă doar dacă metadata (nume + dimensiune) s-a schimbat;
+  numele duplicate în aceeași lună primesc un sufix stabil cu dimensiunea;
+- cheile numerice sunt locale sesiunii de mască (openMask le atribuie din nou),
+  deci identificarea fișierelor se face prin nume + conținut.
 
 ## Cerere „Erfassung Rufbereitschaft Einsatz" (finding, 2026-10-03)
 
