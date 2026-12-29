@@ -79,6 +79,12 @@ SMART_IDS = {
     "calendar_pdf": "LAGSDKPF",
     "time_protocol": "LAGSDZPG",
 }
+# Private Cloud / Generierte Dokumente mask (captured 2026-12-29, build 20261204014135186)
+PERSONAL_CLOUD_MASK = "LMADOKMT"
+PERSONAL_CLOUD_SECURITY_ID = "LMAWADOK"
+PERSONAL_CLOUD_MASK_STRONG = "F1C5C884A8703093699563FBFF8FBC6F"
+PERSONAL_CLOUD_MASK_APP = "LOGA3"
+PERSONAL_CLOUD_MASK_CONTEXT = "L3DASHB"
 LOG = logging.getLogger("loga3")
 
 
@@ -515,7 +521,9 @@ class LogaClient:
                 f"HTTP {response.status_code} la {operation}: {preview}"
             )
 
-    def private_rpc(self, service: str, envelope: str, *, mask: str = "LWSPEP") -> str:
+    def private_rpc(
+        self, service: str, envelope: str, *, mask: str = "LWSPEP", app: str = "LOGA"
+    ) -> str:
         """Trimite un apel ``privateRPC/<service>`` criptat si intoarce envelope-ul decriptat.
 
         ``envelope`` este textul compus (``7|3|...|_|<metoda>|<args>``); tokenul
@@ -537,7 +545,11 @@ class LogaClient:
             "Origin": self.origin,
             "Referer": urljoin(self.base_url, "private/layout?action=afterlogin"),
             **rpc_headers(
-                module_base, self.runtime.l2_permutation, self.xsrf_token, mask=mask
+                module_base,
+                self.runtime.l2_permutation,
+                self.xsrf_token,
+                app=app,
+                mask=mask,
             ),
         }
         body = encrypt_body(self.xsrf_token, envelope)
@@ -698,6 +710,7 @@ class RemoteDocument:
     relative: Path
     download_url: str
     metadata: dict[str, Any]
+    cloud_file_id: str | None = None
 
     @property
     def fingerprint(self) -> str:
@@ -708,6 +721,95 @@ class GeneratedDocuments:
     def __init__(self, client: LogaClient, store: DownloadStore) -> None:
         self.client = client
         self.store = store
+        self._cloud_instance: str | None = None
+
+    def _module_base(self) -> str:
+        if self.client.runtime is None or self.client.xsrf_token is None:
+            raise LogaError("Clientul nu este autentificat.")
+        return urljoin(
+            self.client.base_url,
+            f"bts/{self.client.runtime.loga_version}/L2Main/",
+        )
+
+    def _cloud_action(self, method: str, table_size: int, args: str) -> str:
+        if self._cloud_instance is None:
+            raise LogaError("Masca Private Cloud nu este deschisa.")
+        token = self.client.xsrf_token or ""
+        envelope = (
+            f"7|3|{table_size}|{gwt_escape(self._module_base())}|"
+            f"{PERSONAL_CLOUD_MASK_STRONG}|49|{token}|_|actionMask|8po|255|"
+            f"{self._cloud_instance}${method}|{args}"
+        )
+        return self.client.private_rpc(
+            "maskActionService",
+            envelope,
+            mask=PERSONAL_CLOUD_MASK,
+            app=PERSONAL_CLOUD_MASK_APP,
+        )
+
+    def _open_cloud_mask(self) -> str:
+        if self._cloud_instance is not None:
+            return self._cloud_instance
+        token = self.client.xsrf_token or ""
+        envelope = (
+            f"7|3|8|{gwt_escape(self._module_base())}|"
+            f"{PERSONAL_CLOUD_MASK_STRONG}|49|{token}|_|openMask|8po|"
+            f"{PERSONAL_CLOUD_MASK}|1|2|3|4|5|6|1|7|8|"
+        )
+        decoded = self.client.private_rpc(
+            "maskCreationService",
+            envelope,
+            mask=PERSONAL_CLOUD_MASK_CONTEXT,
+            app=PERSONAL_CLOUD_MASK_APP,
+        )
+        match = re.search(rf"({re.escape(PERSONAL_CLOUD_MASK)}_\d+)", decoded)
+        if not match:
+            raise LogaError("openMask nu a intors instanta Private Cloud.")
+        self._cloud_instance = match.group(1)
+        self._cloud_action("loadMenus", 9, "1|2|3|4|5|6|2|7|8|9|0|")
+        self._cloud_action(
+            "indexFilesForElasticSearch",
+            12,
+            "2xp|8qh|1zh|1|2|3|4|5|6|2|7|8|9|8|1|10|11|1|12|3|",
+        )
+        self._cloud_action(
+            "loadFilesForScreen",
+            11,
+            "2xr|1zh|1|2|3|4|5|6|2|7|8|9|8|1|10|11|3|",
+        )
+        self._cloud_action(
+            "getNewItemsBadgeCount",
+            9,
+            "1|2|3|4|5|6|2|7|8|9|0|",
+        )
+        return self._cloud_instance
+
+    def _download_cloud_file(self, file_id: str, title: str) -> Response:
+        self._open_cloud_mask()
+        self._cloud_action(
+            "archiveFile",
+            11,
+            f"2yx|{file_id}|1|2|3|4|5|6|2|7|8|9|8|1|10|7|11|",
+        )
+        self._cloud_action(
+            "saveFileAccessInfo",
+            13,
+            f"2yx|{file_id}|2xx|8pa|1|2|3|4|5|6|2|7|8|9|8|2|10|7|11|12|13|1|",
+        )
+        return self.client.request(
+            "GET",
+            "private/files",
+            params={
+                "key": file_id,
+                "contentType": "FILE",
+                "securityType": "PERSONAL",
+                "disk": "false",
+                "searchDirDifEncoding": "false",
+                "crop": "false",
+                "ts": str(int(time.time())),
+            },
+            expected=f"download {title}",
+        )
 
     def sync(
         self,
@@ -724,6 +826,7 @@ class GeneratedDocuments:
                 raise LogaError("Sursa talent necesita --man, --ak si --pnr.")
             documents = list(self._talent_documents(man, ak, pnr))
         else:
+            self._open_cloud_mask()
             documents = list(self._dashboard_documents())
 
         counts = {"new": 0, "updated": 0, "unchanged": 0, "skipped": 0, "errors": 0}
@@ -734,9 +837,14 @@ class GeneratedDocuments:
                 LOG.info("[%d/%d] neschimbat (metadata): %s", index, len(documents), document.title)
                 continue
             try:
-                response = self.client.request(
-                    "GET", document.download_url, expected=f"download {document.title}"
-                )
+                if document.cloud_file_id is not None:
+                    response = self._download_cloud_file(
+                        document.cloud_file_id, document.title
+                    )
+                else:
+                    response = self.client.request(
+                        "GET", document.download_url, expected=f"download {document.title}"
+                    )
                 temporary = self._write_download(response, document.title)
                 result = self.store.ingest(
                     temporary, document.relative, document.metadata, document.fingerprint
@@ -785,6 +893,7 @@ class GeneratedDocuments:
                 relative=Path("generated") / created_month / safe_name(f"{doc_id}_{title}"),
                 download_url=f"private/document?document-id={quote(doc_id)}",
                 metadata=metadata,
+                cloud_file_id=doc_id,
             )
 
     def _talent_documents(self, man: str, ak: str, pnr: str) -> Iterable[RemoteDocument]:

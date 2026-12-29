@@ -226,41 +226,42 @@ python loga3_downloader.py reports --start 2024-10 --only-missing
 Un exemplu complet, cu envelope-urile capturate, este în
 `rpc_profiles.example.json`.
 
-## Private Cloud — Gehaltsabrechnungen și alte documente (finding, 2026-10-03)
+## Private Cloud — Gehaltsabrechnungen și alte documente (rezolvat 2026-12-29)
 
 Widget-ul „Private Cloud" folosește masca L3 `LMADOKMT` (security
-`LMAWADOK`). Fluxul complet, capturat:
+`LMAWADOK`). Fluxul complet, capturat live pe build-ul
+`20261204014135186`:
 
 ```text
-GET  private/api/dashboard/personalCloud/loadFiles?securityId=LMAWADOK&maskId=LMADOKMT
-POST privateRPC/maskCreationService   openMask|8l4|LMADOKMT|...        → instanța LMADOKMT_<millis>
+POST privateRPC/maskCreationService   openMask|8po|LMADOKMT|...        → instanța LMADOKMT_<millis>
 POST privateRPC/maskActionService     LMADOKMT_<i>$loadMenus
 POST privateRPC/maskActionService     LMADOKMT_<i>$indexFilesForElasticSearch
 POST privateRPC/maskActionService     LMADOKMT_<i>$loadFilesForScreen
 POST privateRPC/maskActionService     LMADOKMT_<i>$getNewItemsBadgeCount
-POST privateRPC/maskActionService     LMADOKMT_<i>$generatePreview|2wa|<fileId>
-POST privateRPC/maskActionService     LMADOKMT_<i>$saveFileAccessInfo|2wa|<fileId>
-GET  private/api/dashboard/personalCloud/loadPreview/<index>/GENERATED  → imagine PNG
-GET  private/document?document-id=<id>                                  → PDF
+GET  private/api/dashboard/personalCloud/loadFiles?securityId=LMAWADOK&maskId=LMADOKMT
+POST privateRPC/maskActionService     LMADOKMT_<i>$archiveFile|2yx|<fileId>|...
+POST privateRPC/maskActionService     LMADOKMT_<i>$saveFileAccessInfo|2yx|<fileId>|2xx|...
+GET  private/files?key=<fileId>&contentType=FILE&securityType=PERSONAL&disk=false&searchDirDifEncoding=false&crop=false&ts=<unix>  → PDF
 ```
 
 - `loadFiles` întoarce `{name, extension, docId, menuType:"GENERATED", created,
-  formattedCreationDate, payslip, ...}`. Când masca nu e deschisă, `docId` sunt
-  indici locali (0,1,2); după `openMask` devin id-uri globale (ex. 67,71,106).
-- **Numele real** (cu lună și tip) vine din `generatePreview`, nu din `loadFiles`:
-  `Abrechnung AN Standard_September_2026.pdf` sau
-  `Meldebescheinigung Zusatzversorgung AN_Januar_2026.pdf`. Deci Cloud-ul nu
-  conține doar fluturași de salariu; există un caz special în ianuarie
-  (Meldebescheinigung). Descărcarea are și `Content-Disposition` cu același nume.
-- `loadPreview/<index>/GENERATED` întoarce un **PNG** (funcționează și din
-  sesiunea clientului).
+  formattedCreationDate, payslip, ...}`.
+- **Numele real** (cu lună și tip) vine din `Content-Disposition` la descărcare
+  sau din `generatePreview`: `Abrechnung AN Standard_Dezember_2026.pdf`,
+  `Abrechnung AN Standard_November_2026.pdf` sau
+  `Meldebescheinigung Zusatzversorgung AN_Januar_2026.pdf`.
+- Descărcarea PDF reală **nu** mai folosește `private/document?document-id=`;
+  browserul face `GET private/files?key=<fileId>&contentType=FILE&...` după
+  `archiveFile` + `saveFileAccessInfo`. `private/document` rămâne folosit doar
+  pentru preview-uri (`document-detail-preview-id=<n>`) și exporturi.
+- Strong-name-ul curent pentru `maskCreationService`/`maskActionService` este
+  `F1C5C884A8703093699563FBFF8FBC6F` (înlocuiește vechiul
+  `B0DCAB5410DA1EFFB4E3F4A1A02669CE`), iar headerele folosesc
+  `rpc-context-app: LOGA3`; `openMask` se trimite cu `rpc-context-msk: L3DASHB`,
+  `actionMask` cu `rpc-context-msk: LMADOKMT`.
 
-**Blocaj rămas:** `private/document?document-id=<id>` nu folosește `docId`-ul din
-`loadFiles`; este un id (aparent secvențial) rezolvat de server doar în sesiunea
-care a deschis Cloud-ul prin fluxul aplicației. Din sesiunea clientului (chiar și
-după `openMask` + `loadFilesForScreen`) răspunde **500**. Clientul poate deci
-lista fișierele și numele lor reale, dar descărcarea PDF necesită încă un pas
-(maparea fileId → document-id), care trebuie capturat.
+Clientul Python (`loga3_downloader.py generated`) folosește acum acest flux
+pentru `--source dashboard`.
 
 ## Cerere „Erfassung Rufbereitschaft Einsatz" (finding, 2026-10-03)
 
