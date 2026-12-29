@@ -24,7 +24,6 @@ require_once __DIR__ . '/LogaLogger.php';
 require_once __DIR__ . '/LogaClient.php';
 require_once __DIR__ . '/LogaAuth.php';
 require_once __DIR__ . '/LogaProcessor.php';
-require_once __DIR__ . '/LogaRpc.php';
 require_once __DIR__ . '/LogaSplitCreator.php';
 
 class LogaShiftPusher {
@@ -43,7 +42,7 @@ class LogaShiftPusher {
     private array $multiDepartmentPnrs = [];
     /** @var array<int,string> local user id => LOGA PNR */
     private array $uidToPnr = [];
-    /** Lazily created Mask-action split creator (Dienstsplit). */
+    /** Lazily created REST split creator (Dienstsplit). */
     private ?LogaSplitCreator $splitCreator = null;
 
     public function __construct(
@@ -244,15 +243,15 @@ class LogaShiftPusher {
 
         // Dienstsplit: LOGA ignores the split linkage in the REST planshifts
         // call, so a locally declared split that LOGA does not have yet is
-        // created through the Mask action. Remove its parts from the REST
-        // changes so the two do not fight.
+        // created through the REST splitshift endpoint. Remove its parts from
+        // the REST changes so the two do not fight.
         $splitResult = ['handled' => [], 'created' => 0, 'skipped' => 0];
         if (LOGA_SPLIT_CREATE_ENABLED && !empty($allChanges)) {
             $splitIntents = $this->collectMissingSplits($currentLogaData);
 
-            // The Mask split needs the owner's base shift to exist and the
-            // partner's day to be completely empty. Send only the owner's
-            // base shift through REST first; never pre-create the partner.
+            // splitshift expects the source person's shift covering the whole
+            // window. Send only the owner's base shift (full span, unlinked)
+            // through planshifts first; never pre-create the partner.
             if (!empty($splitIntents)) {
                 $this->sendSplitBaseShifts($splitIntents, $allChanges);
             }
@@ -1008,7 +1007,7 @@ class LogaShiftPusher {
         return (int)($current['order'] ?? -1) === (int)($expected['order'] ?? -1);
     }
 
-    // ─── Dienstsplit creation (Mask action) ──────────────────────────────────
+    // ─── Dienstsplit creation (REST splitshift) ──────────────────────────────
 
     /** Whether any shift in the list uses the given shortcut. */
     private static function hasShortcut(array $shifts, string $shortcut): bool {
@@ -1037,7 +1036,8 @@ class LogaShiftPusher {
      */
     private function getLocalSplitGroups(): array {
         $stmt = $this->conn->prepare(
-            "SELECT split_id, datum, uid, split_order, valid FROM plan "
+            "SELECT split_id, datum, uid, split_order, valid, "
+            . "time_from, time_to, ends_next_day FROM plan "
             . "WHERE split_id IS NOT NULL AND datum BETWEEN ? AND ? AND valid IN (1, 2) "
             . "ORDER BY split_id, split_order"
         );
@@ -1052,8 +1052,11 @@ class LogaShiftPusher {
                 $groups[$sid] = ['date' => $row['datum'], 'parts' => []];
             }
             $groups[$sid]['parts'][(int)$row['split_order']] = [
-                'uid'   => (int)$row['uid'],
-                'valid' => (int)$row['valid'],
+                'uid'         => (int)$row['uid'],
+                'valid'       => (int)$row['valid'],
+                'timeFrom'    => self::normalizeTime($row['time_from'] ?? null),
+                'timeTo'      => self::normalizeTime($row['time_to'] ?? null),
+                'endsNextDay' => !empty($row['ends_next_day']),
             ];
         }
         $stmt->close();
@@ -1067,7 +1070,7 @@ class LogaShiftPusher {
      * split shortcut as a plain (unlinked) shift, the group is left to the
      * normal REST path. A split that already exists in LOGA is skipped.
      *
-     * @return array<int,array{splitId:string,date:string,ownerPnr:string,partnerPnr:string,shortcut:string,shiftOriginalId:string}>
+     * @return array<int,array{splitId:string,date:string,ownerPnr:string,partnerPnr:string,shortcut:string,shiftOriginalId:string,ownerTimeFrom:string,ownerTimeTo:string,partnerTimeFrom:string,partnerTimeTo:string}>
      */
     private function collectMissingSplits(array $currentLogaData): array {
         $currentShifts = $this->extractCurrentShifts($currentLogaData);
@@ -1087,6 +1090,22 @@ class LogaShiftPusher {
             $partnerPnr = $this->uidToPnr[$partner['uid']] ?? null;
             if (!$ownerPnr || !$partnerPnr) {
                 $this->logger->debug("Split {$splitId}: missing PNR, skipped", 'ShiftPusher');
+                continue;
+            }
+
+            $times = [
+                $owner['timeFrom']   ?? null,
+                $owner['timeTo']     ?? null,
+                $partner['timeFrom'] ?? null,
+                $partner['timeTo']   ?? null,
+            ];
+            if (in_array(null, $times, true) || in_array('', $times, true)) {
+                $this->logger->error(
+                    "Split {$splitId} ({$date}): missing split times (owner "
+                    . ($owner['timeFrom'] ?? '?') . '-' . ($owner['timeTo'] ?? '?')
+                    . ', partner ' . ($partner['timeFrom'] ?? '?') . '-' . ($partner['timeTo'] ?? '?') . ')',
+                    'ShiftPusher'
+                );
                 continue;
             }
 
@@ -1115,12 +1134,16 @@ class LogaShiftPusher {
             }
 
             $intents[] = [
-                'splitId'     => (string)$splitId,
-                'date'        => $date,
-                'ownerPnr'    => (string)$ownerPnr,
-                'partnerPnr'  => (string)$partnerPnr,
-                'shortcut'        => $shortcut,
-                'shiftOriginalId' => $this->shiftIdMap[$shortcut],
+                'splitId'          => (string)$splitId,
+                'date'             => $date,
+                'ownerPnr'         => (string)$ownerPnr,
+                'partnerPnr'       => (string)$partnerPnr,
+                'shortcut'         => $shortcut,
+                'shiftOriginalId'  => $this->shiftIdMap[$shortcut],
+                'ownerTimeFrom'    => (string)$owner['timeFrom'],
+                'ownerTimeTo'      => (string)$owner['timeTo'],
+                'partnerTimeFrom'  => (string)$partner['timeFrom'],
+                'partnerTimeTo'    => (string)$partner['timeTo'],
             ];
         }
 
@@ -1128,12 +1151,12 @@ class LogaShiftPusher {
     }
 
     /**
-     * Send the owner's base shift (no split metadata) before the Mask split.
+     * Send the owner's base shift (no split metadata) before the REST split.
      *
-     * The browser sequence requires:
-     *   - owner: base O4/R4 on the day,
+     * The browser sequence requires the source person's shift to cover the
+     * complete window before splitshift divides it into the two parts:
+     *   - owner: base O4/R4 spanning owner start → partner end,
      *   - partner: no shift at all on that day.
-     * Creating the partner through REST blocks the Mask partner call.
      */
     private function sendSplitBaseShifts(array $intents, array $changes): void {
         $prepared = [];
@@ -1154,6 +1177,12 @@ class LogaShiftPusher {
                     // Strip split linkage: this is the unlinked base shift.
                     $shift['splitId'] = null;
                     $shift['order']   = null;
+                    // The source shift must span both parts; the REST split
+                    // endpoint then assigns the individual part windows.
+                    if (strcasecmp(self::shortcutOf($shift), (string)$intent['shortcut']) === 0) {
+                        $shift['timeFrom'] = $intent['ownerTimeFrom'];
+                        $shift['timeTo']   = $intent['partnerTimeTo'];
+                    }
                     $toAdd[] = $shift;
                 }
 
@@ -1179,7 +1208,7 @@ class LogaShiftPusher {
     }
 
     /**
-     * Create the missing splits in LOGA through the Mask action.
+     * Create the missing splits in LOGA through the REST splitshift endpoint.
      *
      * @return array{handled:array<string,array<string,bool>>,created:int,skipped:int}
      */
@@ -1196,7 +1225,10 @@ class LogaShiftPusher {
                     $intent['partnerPnr'],
                     $intent['date'],
                     $intent['shiftOriginalId'],
-                    LOGA_SPLIT_OBJS_ID
+                    $intent['ownerTimeFrom'],
+                    $intent['ownerTimeTo'],
+                    $intent['partnerTimeFrom'],
+                    $intent['partnerTimeTo']
                 );
                 $handled[$intent['ownerPnr']][$intent['date']] = true;
                 $handled[$intent['partnerPnr']][$intent['date']] = true;
@@ -1221,8 +1253,8 @@ class LogaShiftPusher {
 
     /**
      * Remove the split parts (those carrying a splitId) for the (pnr,date)
-     * pairs whose split was just created via the Mask action, so the REST push
-     * does not add them as unlinked shifts.
+     * pairs whose split was just created via REST splitshift, so the planshifts
+     * push does not add them again as unlinked shifts.
      */
     private function filterHandledSplitParts(array $changes, array $handled): array {
         $out = [];
@@ -1243,7 +1275,7 @@ class LogaShiftPusher {
         return $out;
     }
 
-    /** Lazily create the Mask-action split creator. */
+    /** Lazily create the REST split creator. */
     private function getSplitCreator(): LogaSplitCreator {
         if ($this->splitCreator === null) {
             $this->splitCreator = new LogaSplitCreator(

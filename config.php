@@ -95,10 +95,11 @@ if (!defined('LOGA_MULTI_DEPARTMENT_PNRS')) {
     define('LOGA_MULTI_DEPARTMENT_PNRS', ['3017484']);
 }
 
-// ── Dienstsplit creation via the Mask action ───────────────────────────────
+// ── Dienstsplit creation via REST splitshift ───────────────────────────────
 // LOGA ignores the split linkage in the REST planshifts call, so a locally
-// declared split that LOGA does not have yet is created through the Mask
-// callMaskAction (LogaSplitCreator). Disable to keep the pusher REST-only.
+// declared split that LOGA does not have yet is created through
+// private/api/spepdatachangeservice/splitshift (LogaSplitCreator). Disable to
+// keep the pusher REST-only without split creation.
 if (!defined('LOGA_SPLIT_CREATE_ENABLED')) {
     define('LOGA_SPLIT_CREATE_ENABLED', (bool)($_ENV['LOGA_SPLIT_CREATE_ENABLED'] ?? true));
 }
@@ -107,82 +108,6 @@ if (!defined('LOGA_SPLIT_CREATE_ENABLED')) {
 // VSÄDAINS), which must never be deleted or overwritten.
 if (!defined('LOGA_OBJS_ID')) {
     define('LOGA_OBJS_ID', $_ENV['LOGA_OBJS_ID'] ?? 'VSÄDNCH');
-}
-// Object short id used by the split Mask action (institution-specific).
-if (!defined('LOGA_SPLIT_OBJS_ID')) {
-    define('LOGA_SPLIT_OBJS_ID', $_ENV['LOGA_SPLIT_OBJS_ID'] ?? LOGA_OBJS_ID);
-}
-
-// ── Mask bootstrap (required before ANY Mask privateRPC) ───────────────────
-// The PEP mask must be "opened" in the server session first, otherwise every
-// MaskDataGwtService/MaskActionSrv call answers HTTP 500. This is the first
-// callMaskAction the browser issues when the mask opens (captured 2026-10-03).
-if (!defined('LOGA_MASK_OPEN_ACTION')) {
-    define('LOGA_MASK_OPEN_ACTION',
-        '7|3|19|{MODULE_BASE}|009B0BB5230AFAE10C0B84C2F1B1ACB2|49|{TOKEN}|_|callMaskAction|'
-        . '3jw|2vm|com.piag.lweb.ui.masks.shared.actions.Action|4k9|3k0|37f|4c060823-0fdb-43b0-b988-7377c71f3f49|'
-        . '8lz|4vl|y2em5e3qC1fcZrCggryW|LWSPEP|8mb|5q4|1|2|3|4|5|6|4|7|8|9|10|7|0|11|0|12|LTW|12|LT0|'
-        . '0|0|0|13|14|0|15|16|0|0|0|17|0|0|0|0|0|0|0|0|0|0|8|18|0|19|8|0|'
-    );
-}
-
-// Load a month into the open mask (captured alongside the split on 2026-10-03).
-if (!defined('LOGA_MASK_MONTH_ACTION')) {
-    define('LOGA_MASK_MONTH_ACTION',
-        '7|3|28|{MODULE_BASE}|009B0BB5230AFAE10C0B84C2F1B1ACB2|49|{TOKEN}|_|callMaskAction|'
-        . '3jw|2vm|com.piag.lweb.ui.masks.shared.actions.Action|4k9|*|3k0|37f|SBK|'
-        . '4c060823-0fdb-43b0-b988-7377c71f3f49|8lz|4vl|y2em5e3qC1fcZrCggryW|LWSPEP|'
-        . '8mb|5q4|5jw|5w1|000|8m7|{FROM_DT}|{TO_DT}|8ke|1|2|3|4|5|6|4|7|8|9|10|7|11|12|0|13|LTW|13|LT0|'
-        . '0|0|14|15|16|0|17|18|0|0|0|19|0|0|0|0|0|0|0|0|0|0|8|20|0|21|24|10|1|22|1|23|0|24|25|26|25|27|0|28|0|14|'
-    );
-}
-
-// ── Split creation via privateRPC ──────────────────────────────────────────
-// Captured MaskActionSrv.callMaskAction envelope that creates a Dienstsplit
-// (primary + partner). Placeholders are filled by LogaRpc::fill().
-// First Mask call of the split sequence (captured 2026-10-18): opens/creates
-// the owner split and carries the full employee list. It does NOT contain the
-// selected partner; the partner call below adds order 1.
-if (!defined('LOGA_SPLIT_OWNER_ACTION')) {
-    define('LOGA_SPLIT_OWNER_ACTION',
-        '7|3|45|{MODULE_BASE}|009B0BB5230AFAE10C0B84C2F1B1ACB2|49|{TOKEN}|_|callMaskAction|'
-        . '3jw|2vm|com.piag.lweb.ui.masks.shared.actions.Action|4k9|*|3k0|37f|SBK|'
-        . '4c060823-0fdb-43b0-b988-7377c71f3f49|8lz|4vl|y2em5e3qC1fcZrCggryW|LWSPEP|'
-        . '8mb|5q4|5jw|5w1|a673d0ad-03ae-4e11-8ff3-92fbece4ba1e|000|8m7|{FROM_DT}|{TO_DT}|'
-        . '8ke|5qg|{OBJEKT_ID}|4vh|8ks|9996555|3021652|9003137|9003722|3028559|3017484|3029731|'
-        . '3035683|3031857|3808197|3805098|3011872|1|2|3|4|5|6|4|7|8|9|10|7|11|12|0|13|LUT|13|LUx|'
-        . '0|0|14|15|16|0|17|18|0|0|0|19|0|0|0|0|0|0|0|0|0|0|8|20|0|21|40|10|2|22|0|23|24|25|26|'
-        . '27|26|28|0|29|0|14|30|-4|31|16|12|32|33|1|34|14|14|32|-20|35|14|14|32|-20|36|14|14|'
-        . '32|-20|37|14|14|32|-20|38|14|14|32|-20|39|14|14|32|-20|40|14|14|32|-20|41|14|14|'
-        . '32|-20|42|14|14|32|-20|43|14|14|32|-20|44|14|14|32|-20|45|14|14|'
-    );
-}
-
-// Second Mask call of the split sequence (captured 2026-10-18): creates the
-// partner part (order 1) for {PARTNER_PNR}. The owner part alone is created by
-// LOGA_SPLIT_ACTION_TEMPLATE; this call carries the partner PNR and the
-// order-1/time tokens LT1/LUS.
-if (!defined('LOGA_SPLIT_PARTNER_ACTION')) {
-    define('LOGA_SPLIT_PARTNER_ACTION',
-        '7|3|31|{MODULE_BASE}|009B0BB5230AFAE10C0B84C2F1B1ACB2|49|{TOKEN}|_|callMaskAction|'
-        . '3jw|2vm|com.piag.lweb.ui.masks.shared.actions.Action|4k9|SBK|3k0|37f|4c060823-0fdb-43b0-b988-7377c71f3f49|'
-        . '8lz|4vl|y2em5e3qC1fcZrCggryW|LWSPEP|{PARTNER_PNR}|8ks|8mb|5q4|5jw|5w1|000|8m7|{FROM_DT}|{TO_DT}|'
-        . '8ke|5r0|{OBJEKT_ID}|1|2|3|4|5|6|4|7|8|9|10|7|11|12|0|13|LT1|13|LUS|0|0|11|14|15|0|16|17|0|0|0|18|'
-        . '0|0|0|0|0|0|0|19|0|20|1|8|21|0|22|18|10|2|23|0|24|0|25|26|27|26|28|0|29|0|11|30|31|'
-    );
-}
-
-if (!defined('LOGA_SPLIT_ACTION_TEMPLATE')) {
-    define('LOGA_SPLIT_ACTION_TEMPLATE',
-        '7|3|37|{MODULE_BASE}|009B0BB5230AFAE10C0B84C2F1B1ACB2|49|{TOKEN}|_|callMaskAction|'
-        . '3jw|2vm|com.piag.lweb.ui.masks.shared.actions.Action|4k9|*|3k0|37f|SBK|'
-        . '4c060823-0fdb-43b0-b988-7377c71f3f49|8lz|4vl|y2em5e3qC1fcZrCggryW|LWSPEP|'
-        . '8mb|5q4|5s5|4vh|8ks|{PARTNER_PNR}|c3ad345f-4112-4414-9ea0-91567242aa59|'
-        . '5w1|{CONTEXT_ROLE_ID}|000|8m7|{FROM_DT}|{TO_DT}|8ke|{OBJS_ID}|{OWNER_PNR}|'
-        . '37j|{SHIFT_ID}|1|2|3|4|5|6|4|7|8|9|10|7|11|12|0|13|LT1|13|LUS|0|0|14|15|16|0|17|18|0|0|0|'
-        . '19|0|0|0|0|0|0|0|0|0|0|8|20|0|21|21|10|1|22|23|24|1|25|14|14|26|27|28|29|30|31|30|32|0|33|0|'
-        . '14|34|23|-14|35|14|14|36|D$gt$|37|36|D$hDh|36|D$g5s|0|36|D$hDh|'
-    );
 }
 
 // ── TTLs & Timeouts (from config/settings.json or defaults) ────────────────
