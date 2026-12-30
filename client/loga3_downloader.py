@@ -1630,8 +1630,17 @@ class MonthlyRecipeRunner:
                     )
                     continue
                 filename = safe_name(
-                    action.get("filename")
-                    or ("calendar.pdf" if action_name == "calendar_pdf" else "zeitprotokoll.pdf")
+                    render_template(
+                        str(
+                            action.get("filename")
+                            or (
+                                "calendar.pdf"
+                                if action_name == "calendar_pdf"
+                                else "zeitprotokoll.pdf"
+                            )
+                        ),
+                        self._context(year_month, action_name, action),
+                    )
                 )
                 relative = Path("monthly") / month_key(year_month) / filename
                 if only_missing and self.store.target(relative).is_file():

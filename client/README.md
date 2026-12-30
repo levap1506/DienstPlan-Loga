@@ -74,7 +74,7 @@ Pentru arborele TalentCard sunt necesare identificatoarele persoanei:
 
 Rularea implicită (fără subcomandă, ca în `ruleaza_loga3.bat`) descarcă direct
 ambele seturi: documentele generate (fluturașii de salariu etc.) **și** rapoartele
-reale **Zeitabrechnung** (REPTIP) din `monthly/YYYY-MM/zeitprotokoll.pdf`:
+reale **Zeitabrechnung** (REPTIP) din `monthly/YYYY-MM/zeitprotokollYYYY-MM.pdf`:
 
 ```powershell
 .venv\Scripts\python loga3_downloader.py
@@ -106,7 +106,7 @@ folosesc rapoartele reale ale LOGA.
 Profilul ține, în ordine, apelurile `privateRPC` (masca se creează întâi cu
 `openMask`, apoi `actionMask`), valorile extrase (`{{MASK_INSTANCE}}`,
 `{{DOCUMENT_ID}}`) și modul de descărcare (`private/document?document-id=...`).
-Rezultatul este salvat ca `monthly/YYYY-MM/zeitprotokoll.pdf` și conține
+Rezultatul este salvat ca `monthly/YYYY-MM/zeitprotokollYYYY-MM.pdf` și conține
 raportul real **Zeitabrechnung** (REPTIP). Pentru lunile fără date de pontaj,
 LOGA răspunde un PDF mic „No document created as no data available”; aceste luni
 pot fi omise. Detalii în [FINDINGS.md](FINDINGS.md).
@@ -132,7 +132,7 @@ downloads/
   generated/...
   monthly/YYYY-MM/calendar-data.json
   monthly/YYYY-MM/kalendarium.pdf
-  monthly/YYYY-MM/zeitprotokoll.pdf
+  monthly/YYYY-MM/zeitprotokollYYYY-MM.pdf
   archive/...
   manifest.json
   .state/runtime.json

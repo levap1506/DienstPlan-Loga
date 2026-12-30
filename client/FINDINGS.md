@@ -80,7 +80,7 @@ GET private/api/dashboard/calendar/loadEventsInRange?from=YYYY-MM-01&to=YYYY-MM-
 
 ```text
 monthly/YYYY-MM/kalendarium.pdf
-monthly/YYYY-MM/zeitprotokoll.pdf
+monthly/YYYY-MM/zeitprotokollYYYY-MM.pdf
 ```
 
 Intervalul implicit este `2024-10` până la ultima lună complet încheiată. Luna curentă este exclusă implicit; `--start`, `--end` și `--only-missing` permit control explicit.
@@ -390,7 +390,7 @@ python loga3_downloader.py request --date 2026-09-10 --kommen 16:01 --gehen 22:4
 - `reports` / `all` — documentele generate + exportul **proprietar**
   Zeitabrechnung/REPTIP prin `privateRPC` (profil `rpc_profiles.json` sau
   fallback `rpc_profiles.example.json`; salvează
-  `monthly/YYYY-MM/zeitprotokoll.pdf`).
+  `monthly/YYYY-MM/zeitprotokollYYYY-MM.pdf`).
 - `request` — cerere Rufbereitschaft (`Kommen`/`Gehen` + opțional
   `Telefoneinsatz`) pentru o zi.
 

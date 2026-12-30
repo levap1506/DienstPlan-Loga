@@ -17,7 +17,7 @@
   "actions": {
     "time_protocol": {
       "smart_id": "LAGSDZPG",
-      "filename": "zeitprotokoll.pdf",
+      "filename": "zeitprotokoll{{MONTH_KEY}}.pdf",
       "requests": [
         {
           "rpc_service": "maskCreationService",
