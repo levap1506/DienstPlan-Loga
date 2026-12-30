@@ -1,11 +1,13 @@
 {
-  "version": "2026-10-03",
+  "version": "2026-12-29",
   "_comment": [
     "Profil RPC pentru rapoartele proprietare LOGA (masca L3 'Zeitdaten').",
-    "Envelope-urile de mai jos sunt capturi reale (build 20260813015921482).",
+    "Envelope-urile de mai jos sunt capturi reale (build 20261204014135186).",
     "Placeholderele folosesc acolade duble, ex. {{XSRF}}.",
     "Se completeaza doar token-ul XSRF, module base si identitatea; restul",
-    "cuplajelor (8l4, 22p, 2wa, 2vh, 37j, 37i, LTW ...) apartin build-ului.",
+    "cuplajelor (8po, 255, 2yx, 2y4, 3a6, 3a5 ...) apartin build-ului.",
+    "{{START_TOKEN}} / {{END_TOKEN}} sunt calculate automat din luna ceruta",
+    "(ex. 2026-10-01 -> LTW, 2026-11-01 -> LT1, 2026-11-30 -> LUS).",
     "Copie in rpc_profiles.json (ignorat de git) si seteaza LOGA_MAN /",
     "LOGA_AK / LOGA_PNR. Sectiunea 'requests' ruleaza in ordine, iar valorile",
     "din 'extract' devin placeholdere pentru request-urile urmatoare.",
@@ -20,7 +22,8 @@
         {
           "rpc_service": "maskCreationService",
           "mask": "LZWZEITD",
-          "envelope": "7|3|8|{{L2_MODULE_BASE}}|B0DCAB5410DA1EFFB4E3F4A1A02669CE|49|{{XSRF}}|_|openMask|8l4|LZWZEITD|1|2|3|4|5|6|1|7|8|",
+          "app": "LOGA3",
+          "envelope": "7|3|8|{{L2_MODULE_BASE}}|F1C5C884A8703093699563FBFF8FBC6F|49|{{XSRF}}|_|openMask|8po|LZWZEITD|1|2|3|4|5|6|1|7|8|",
           "extract": {
             "MASK_INSTANCE": "(LZWZEITD_\\d+)"
           }
@@ -28,9 +31,10 @@
         {
           "rpc_service": "maskActionService",
           "mask": "LZWZEITD",
-          "envelope": "7|3|14|{{L2_MODULE_BASE}}|B0DCAB5410DA1EFFB4E3F4A1A02669CE|49|{{XSRF}}|_|actionMask|8l4|22p|{{MASK_INSTANCE}}$generateTimeDocument|2wa|{{MAN}}{{AK}}{{PNR}}1|2vh|37j|37i|1|2|3|4|5|6|2|7|8|9|8|2|10|7|11|12|13|14|LTW|14|LT0|",
+          "app": "LOGA3",
+          "envelope": "7|3|14|{{L2_MODULE_BASE}}|F1C5C884A8703093699563FBFF8FBC6F|49|{{XSRF}}|_|actionMask|8po|255|{{MASK_INSTANCE}}$generateTimeDocument|2yx|{{MAN}}{{AK}}{{PNR}}1|2y4|3a6|3a5|1|2|3|4|5|6|2|7|8|9|8|2|10|7|11|12|13|14|{{START_TOKEN}}|14|{{END_TOKEN}}|",
           "extract": {
-            "DOCUMENT_ID": "(\\d+),\\[\""
+            "DOCUMENT_ID": "//OK\\[[^\\[]*?4,(\\d+),3,2,"
           }
         }
       ],

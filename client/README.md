@@ -15,15 +15,16 @@ soluției, consultați [FINDINGS.md](FINDINGS.md).
 - două PDF-uri locale pentru fiecare lună: `kalendarium.pdf` și
   `zeitprotokoll.pdf`;
 - (opțional) exportul **proprietar** „Zeitprotokoll generieren” prin `privateRPC`
-  (`reports`);
+  (`reports`), adică PDF-ul real **Zeitabrechnung** (REPTIP) generat de LOGA;
 - (opțional) trimite cereri „Erfassung Rufbereitschaft Einsatz” (`request`).
 
-PDF-urile lunare sunt construite din răspunsul oficial al calendarului din
-dashboard, iar `calendar-data.json` este păstrat lângă ele pentru audit. Ele
-reproduc informația accesibilă prin calendar, însă nu sunt o copie binară a
-exporturilor proprietare „Smarte Dinge”. Exportul proprietar al serverului
-(„Zeitprotokoll generieren”) poate fi descărcat separat prin comanda `reports`
-(cu profilul RPC din masca L3 „Zeitdaten”), vezi mai jos.
+PDF-urile lunare locale (`monthly`) sunt construite din răspunsul oficial al
+calendarului din dashboard, iar `calendar-data.json` este păstrat lângă ele
+pentru audit. Ele reproduc informația accesibilă prin calendar, însă nu sunt o
+copie binară a exporturilor proprietare „Smarte Dinge”. Exportul proprietar al
+serverului („Zeitprotokoll generieren” → **Zeitabrechnung / REPTIP**) se
+descarcă prin comanda `reports` (cu profilul RPC din masca L3 „Zeitdaten”); acesta
+este raportul lunar real al LOGA, vezi mai jos.
 
 Fiecare fișier este inventariat cu SHA-256. Un conținut deja prezent nu se
 descarcă din nou; la schimbare, versiunea precedentă se păstrează în
@@ -84,7 +85,10 @@ lunare.
 
 Rapoartele proprietare (masca L3 „Zeitdaten”, `privateRPC`) se descarcă pe baza
 unui profil capturat. Copiați `rpc_profiles.example.json` în `rpc_profiles.json`
-(ignorat de git) și setați `LOGA_MAN`, `LOGA_AK`, `LOGA_PNR`:
+(ignorat de git) și setați `LOGA_MAN`, `LOGA_AK`, `LOGA_PNR`. Profilul exemplelor
+este actualizat pentru build-ul curent (`20261204014135186`) și calculează
+automat tokenurile de dată `{{START_TOKEN}}` / `{{END_TOKEN}}` pentru fiecare
+lună:
 
 ```powershell
 $env:LOGA_MAN = "SBK"; $env:LOGA_AK = "SBK"; $env:LOGA_PNR = "3017484"
@@ -93,9 +97,12 @@ $env:LOGA_MAN = "SBK"; $env:LOGA_AK = "SBK"; $env:LOGA_PNR = "3017484"
 ```
 
 Profilul ține, în ordine, apelurile `privateRPC` (masca se creează întâi cu
-`openMask`, apoi `actionMask`), valorile extrase (`{{MASK_INSTANCE}}`) și modul
-de descărcare (`private/document?document-id=...`). Detalii în
-[FINDINGS.md](FINDINGS.md).
+`openMask`, apoi `actionMask`), valorile extrase (`{{MASK_INSTANCE}}`,
+`{{DOCUMENT_ID}}`) și modul de descărcare (`private/document?document-id=...`).
+Rezultatul este salvat ca `monthly/YYYY-MM/zeitprotokoll.pdf` și conține
+raportul real **Zeitabrechnung** (REPTIP). Pentru lunile fără date de pontaj,
+LOGA răspunde un PDF mic „No document created as no data available”; aceste luni
+pot fi omise. Detalii în [FINDINGS.md](FINDINGS.md).
 
 Cerere „Rufbereitschaft" (Smarte Dinge **Erfassung Rufbereitschaft Einsatz**),
 trimisă direct (fără browser) prin `openMask → loadInitialEventData →

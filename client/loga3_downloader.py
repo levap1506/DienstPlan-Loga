@@ -79,6 +79,15 @@ SMART_IDS = {
     "calendar_pdf": "LAGSDKPF",
     "time_protocol": "LAGSDZPG",
 }
+# GWT-RPC date references used by LZWZEITD actions (calendarCacheService and
+# generateTimeDocument): each day is a fixed-width base-64 serial number using
+# this per-build alphabet. Calibrated live on build 20261204014135186:
+# 2026-10-01 -> LTW (46294), 2026-11-01 -> LT1 (46325), 2026-11-30 -> LUS (46354).
+DATE_TOKEN_ALPHABET = (
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789$_"
+)
+DATE_TOKEN_EPOCH = date(2026, 11, 1)
+DATE_TOKEN_EPOCH_SERIAL = 46325
 # Private Cloud / Generierte Dokumente mask (captured 2026-12-29, build 20261204014135186)
 PERSONAL_CLOUD_MASK = "LMADOKMT"
 PERSONAL_CLOUD_SECURITY_ID = "LMAWADOK"
@@ -192,6 +201,19 @@ def last_completed_month(today: date | None = None) -> tuple[int, int]:
 def stable_fingerprint(value: Any) -> str:
     packed = json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
     return hashlib.sha256(packed.encode("utf-8")).hexdigest().upper()
+
+
+def encode_date_token(day: date) -> str:
+    """Codifica o zi in referinta GWT-RPC folosita de masca LZWZEITD."""
+    serial = DATE_TOKEN_EPOCH_SERIAL + (day - DATE_TOKEN_EPOCH).days
+    if serial < 0:
+        raise LogaError(f"Data {day.isoformat()} este prea veche pentru tokenul LOGA.")
+    chars: list[str] = []
+    value = serial
+    while value:
+        value, remainder = divmod(value, 64)
+        chars.append(DATE_TOKEN_ALPHABET[remainder])
+    return "".join(reversed(chars or ["A"])).rjust(3, "A")
 
 
 def gwt_escape(value: str) -> str:
@@ -1658,7 +1680,10 @@ class MonthlyRecipeRunner:
                         f"Request-ul {number} din {action_name} nu are 'envelope'."
                     )
                 decrypted = self.client.private_rpc(
-                    str(rpc_service), envelope, mask=str(spec.get("mask", "LWSPEP"))
+                    str(rpc_service),
+                    envelope,
+                    mask=str(spec.get("mask", "LWSPEP")),
+                    app=str(spec.get("app", "LOGA")),
                 )
                 last_response = TextResponse(decrypted)
             else:
@@ -1822,6 +1847,8 @@ class MonthlyRecipeRunner:
             "END_DE": end_date.strftime("%d.%m.%Y"),
             "START_EPOCH_MS": str(int(start_dt.timestamp() * 1000)),
             "END_EPOCH_MS": str(int(end_dt.timestamp() * 1000)),
+            "START_TOKEN": encode_date_token(start_date),
+            "END_TOKEN": encode_date_token(end_date),
             "MILLIS": str(int(time.time() * 1000)),
         }
 
@@ -1916,6 +1943,9 @@ def run_self_test() -> None:
     rendered = render_template("{{YEAR}}-{{MONTH}}", {"YEAR": "2026", "MONTH": "07"})
     assert rendered == "2026-07"
     assert gwt_escape("a|b\\c") == "a\\!b\\\\c"
+    assert encode_date_token(date(2026, 10, 1)) == "LTW"
+    assert encode_date_token(date(2026, 11, 1)) == "LT1"
+    assert encode_date_token(date(2026, 11, 30)) == "LUS"
     sample_rows = MonthlyDirectExporter._calendar_rows(
         {
             "events": [

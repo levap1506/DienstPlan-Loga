@@ -184,11 +184,13 @@ Crearea este idempotentă (re-trimiterea nu duplică split-ul).
 ## Masca L3 „Zeitdaten" și exporturile proprietare (finding, 2026-10-03)
 
 După login, masca L3 „Zeitdaten" (`LZWZEITD`) se creează printr-un singur apel
-GWT:
+GWT. Build-ul curent (`20261204014135186`) folosește strong-name-ul
+`F1C5C884A8703093699563FBFF8FBC6F` și header-ele `rpc-context-app: LOGA3`,
+`rpc-context-msk: LZWZEITD`:
 
 ```text
 POST privateRPC/maskCreationService
-envelope: 7|3|8|<moduleBase>|B0DCAB5410DA1EFFB4E3F4A1A02669CE|49|<xsrf>|_|openMask|8l4|LZWZEITD|1|2|3|4|5|6|1|7|8|
+envelope: 7|3|8|<moduleBase>|F1C5C884A8703093699563FBFF8FBC6F|49|<xsrf>|_|openMask|8po|LZWZEITD|1|2|3|4|5|6|1|7|8|
 ```
 
 Răspunsul conține instanța de mască `LZWZEITD_<millis>` și **toate**
@@ -197,9 +199,15 @@ identificatoarele Smarte Dinge (`LAGSDKPF`, `LAGSDZPG`, `LAGSDZWS`, …).
 Operațiile pe mască sunt `maskActionService.actionMask`:
 
 ```text
-envelope: ...|actionMask|8l4|22p|LZWZEITD_<millis>$<metoda>|2wa|<man><ak><pnr>1|...
+envelope: ...|actionMask|8po|255|LZWZEITD_<millis>$<metoda>|2yx|<man><ak><pnr>1|...
 metode: sendCurrentTimeKontoToClient, loadFilterData, generateTimeDocument, logUserAction
 ```
+
+`generateTimeDocument` primește intervalul lunii ca referințe de dată GWT-RPC
+(`...|14|<START_TOKEN>|14|<END_TOKEN>|`). Tokenul este un număr serial base-64
+cu 3 caractere, alfabetul `A-Za-z0-9$_`, calibrat pe build-ul curent:
+`2026-10-01 → LTW`, `2026-11-01 → LT1`, `2026-11-30 → LUS`
+(`encode_date_token()` din client calculează orice lună).
 
 Datele lunare vin și prin `calendarCacheService.getData` (cu masca `LZWZEITD`).
 În `logUserAction` apar acțiunile „PDF generieren" (`LAGSDKPF`,
@@ -210,8 +218,14 @@ Documentul generat se descarcă prin:
 GET private/document?xsrf=<xsrf>&document-id=<id>
 ```
 
-Fiecare rulare creează o instanță nouă (id-ul include un millis), deci nu se
-refolosește între sesiuni.
+Într-o sesiune, `openMask` poate întoarce aceeași instanță `LZWZEITD_<millis>`;
+documentele generate primesc `document-id` secvențial (1, 2, 3, …) în sesiunea
+respectivă. De aceea `DOCUMENT_ID` se extrage din răspunsul
+`generateTimeDocument` (`...|4,<id>,3,2,...`), nu presupune `document-id=1`.
+Raportul descărcat este PDF-ul real **Zeitabrechnung** (REPTIP); pentru lunile
+fără date de pontaj LOGA returnează un PDF de 1,5 KB cu textul „No document
+created as no data available (REPTIP/...)” (la acest cont, datele încep din
+`2024-06`).
 
 **Client:** `LogaClient.private_rpc()` trimite apelurile criptate, iar
 `MonthlyRecipeRunner` execută un profil `rpc_profiles.json` cu `rpc_service` +
@@ -373,8 +387,8 @@ python loga3_downloader.py request --date 2026-09-10 --kommen 16:01 --gehen 22:4
 - `generated` — documentele dashboard/TalentCard (Cloud, inclusiv fluturași de
   salariu și Meldebescheinigung); numele local include `docId` pentru unicitate.
 - `monthly` — calendar + Zeitprotokoll **local** (ReportLab), pe lună.
-- `reports` — exportul **proprietar** Zeitprotokoll prin `privateRPC` (profil
-  `rpc_profiles.json`).
+- `reports` — exportul **proprietar** Zeitabrechnung/REPTIP prin `privateRPC`
+  (profil `rpc_profiles.json`; salvează `monthly/YYYY-MM/zeitprotokoll.pdf`).
 - `request` — cerere Rufbereitschaft (`Kommen`/`Gehen` + opțional
   `Telefoneinsatz`) pentru o zi.
 
