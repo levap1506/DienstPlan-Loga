@@ -386,9 +386,11 @@ python loga3_downloader.py request --date 2026-09-10 --kommen 16:01 --gehen 22:4
 
 - `generated` — documentele dashboard/TalentCard (Cloud, inclusiv fluturași de
   salariu și Meldebescheinigung); numele local include `docId` pentru unicitate.
-- `monthly` — calendar + Zeitprotokoll **local** (ReportLab), pe lună.
-- `reports` — exportul **proprietar** Zeitabrechnung/REPTIP prin `privateRPC`
-  (profil `rpc_profiles.json`; salvează `monthly/YYYY-MM/zeitprotokoll.pdf`).
+- `monthly` — calendar + Zeitprotokoll **local** (ReportLab), opțional.
+- `reports` / `all` — documentele generate + exportul **proprietar**
+  Zeitabrechnung/REPTIP prin `privateRPC` (profil `rpc_profiles.json` sau
+  fallback `rpc_profiles.example.json`; salvează
+  `monthly/YYYY-MM/zeitprotokoll.pdf`).
 - `request` — cerere Rufbereitschaft (`Kommen`/`Gehen` + opțional
   `Telefoneinsatz`) pentru o zi.
 

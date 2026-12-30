@@ -70,6 +70,8 @@ except ImportError:  # mesaj explicit la comanda monthly/all
 
 DEFAULT_BASE_URL = "https://schwarzw.pi-asp.de/loga3/"
 DEFAULT_START_MONTH = "2024-10"
+# Prima luna cu date de pontaj in raportul real Zeitabrechnung (REPTIP).
+DEFAULT_REPORT_START_MONTH = "2024-06"
 TIMEZONE = ZoneInfo("Europe/Berlin")
 MONTHS_DE = (
     "Januar", "Februar", "März", "April", "Mai", "Juni",
@@ -1623,7 +1625,7 @@ class MonthlyRecipeRunner:
             for action_name in ("calendar_pdf", "time_protocol"):
                 action = self.profile["actions"].get(action_name)
                 if not isinstance(action, Mapping):
-                    LOG.warning(
+                    LOG.debug(
                         "Profilul nu defineste actiunea %s; se sare.", action_name
                     )
                     continue
@@ -1831,9 +1833,9 @@ class MonthlyRecipeRunner:
             "L2_MODULE_BASE": l2_base,
             "L2_PERMUTATION": self.client.runtime.l2_permutation,
             "DATA_MINING_STRONG_NAME": self.client.runtime.data_mining_strong_name or "",
-            "MAN": os.getenv("LOGA_MAN", ""),
-            "AK": os.getenv("LOGA_AK", ""),
-            "PNR": os.getenv("LOGA_PNR", ""),
+            "MAN": os.getenv("LOGA_MAN") or "SBK",
+            "AK": os.getenv("LOGA_AK") or "SBK",
+            "PNR": os.getenv("LOGA_PNR") or "3017484",
             "ACTION": action_name,
             "SMART_ID": str(action.get("smart_id") or SMART_IDS[action_name]),
             "YEAR": str(year),
@@ -1851,6 +1853,24 @@ class MonthlyRecipeRunner:
             "END_TOKEN": encode_date_token(end_date),
             "MILLIS": str(int(time.time() * 1000)),
         }
+
+
+def resolve_report_profile_path(explicit: Path | None = None) -> Path:
+    """Gaseste profilul RPC: calea ceruta, rpc_profiles.json sau exemplul."""
+    if explicit is not None:
+        if not explicit.is_file():
+            raise LogaError(f"Profilul RPC nu exista: {explicit}")
+        return explicit
+    local = Path(__file__).resolve().parent / "rpc_profiles.json"
+    if local.is_file():
+        return local
+    example = Path(__file__).resolve().parent / "rpc_profiles.example.json"
+    if example.is_file():
+        LOG.info("rpc_profiles.json lipseste; folosesc %s", example.name)
+        return example
+    raise LogaError(
+        "Nu exista nici rpc_profiles.json, nici rpc_profiles.example.json."
+    )
 
 
 def identity_args(parser: argparse.ArgumentParser) -> None:
@@ -1887,11 +1907,21 @@ def build_parser() -> argparse.ArgumentParser:
     monthly.add_argument("--end", type=parse_year_month, default=None)
     monthly.add_argument("--only-missing", action="store_true")
 
-    all_cmd = sub.add_parser("all", help="Ruleaza documentele generate si rapoartele lunare")
+    all_cmd = sub.add_parser(
+        "all", help="Ruleaza documentele generate si rapoartele Zeitabrechnung"
+    )
     all_cmd.add_argument("--source", choices=("auto", "dashboard", "talent"), default="auto")
     all_cmd.add_argument("--verify-all", action="store_true")
     identity_args(all_cmd)
-    all_cmd.add_argument("--start", type=parse_year_month, default=parse_year_month(DEFAULT_START_MONTH))
+    all_cmd.add_argument(
+        "--profile",
+        type=Path,
+        default=None,
+        help="Calea catre rpc_profiles.json (implicit: rpc_profiles.json sau example)",
+    )
+    all_cmd.add_argument(
+        "--start", type=parse_year_month, default=parse_year_month(DEFAULT_REPORT_START_MONTH)
+    )
     all_cmd.add_argument("--end", type=parse_year_month, default=None)
     all_cmd.add_argument("--only-missing", action="store_true")
 
@@ -1907,7 +1937,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Calea catre rpc_profiles.json (implicit: langa script)",
     )
     reports.add_argument(
-        "--start", type=parse_year_month, default=parse_year_month(DEFAULT_START_MONTH)
+        "--start", type=parse_year_month, default=parse_year_month(DEFAULT_REPORT_START_MONTH)
     )
     reports.add_argument("--end", type=parse_year_month, default=None)
     reports.add_argument("--only-missing", action="store_true")
@@ -2024,7 +2054,8 @@ def main(argv: list[str] | None = None) -> int:
         args.source = "dashboard"
         args.verify_all = False
         args.man = args.ak = args.pnr = None
-        args.start = parse_year_month(DEFAULT_START_MONTH)
+        args.profile = None
+        args.start = parse_year_month(DEFAULT_REPORT_START_MONTH)
         args.end = None
         args.only_missing = False
     logging.basicConfig(
@@ -2091,27 +2122,18 @@ def main(argv: list[str] | None = None) -> int:
         )
         print_stats("Documente generate", stats)
 
-    if args.command in ("monthly", "all"):
+    if args.command == "monthly":
         end = args.end or last_completed_month()
         runner = MonthlyDirectExporter(client, store)
         stats = runner.run(args.start, end, only_missing=args.only_missing)
-        print_stats("Rapoarte lunare", stats)
+        print_stats("Rapoarte lunare locale", stats)
 
-    if args.command == "reports":
-        profile_path = args.profile or (
-            Path(__file__).resolve().parent / "rpc_profiles.json"
-        )
-        if not profile_path.is_file():
-            example = Path(__file__).resolve().parent / "rpc_profiles.example.json"
-            raise LogaError(
-                f"Profilul RPC nu exista: {profile_path}. Copiaza "
-                f"{example.name} in rpc_profiles.json si completeaza campurile "
-                "lipsa (vezi README.md)."
-            )
+    if args.command in ("reports", "all"):
+        profile_path = resolve_report_profile_path(args.profile)
         end = args.end or last_completed_month()
         runner = MonthlyRecipeRunner(client, store, generated, profile_path)
         stats = runner.run(args.start, end, only_missing=args.only_missing)
-        print_stats("Rapoarte Mask", stats)
+        print_stats("Rapoarte Zeitabrechnung", stats)
     return 0
 
 

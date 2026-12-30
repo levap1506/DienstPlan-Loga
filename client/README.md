@@ -72,29 +72,36 @@ Pentru arborele TalentCard sunt necesare identificatoarele persoanei:
   --source talent --man MAN --ak AK --pnr PNR
 ```
 
-Generează rapoartele pentru un interval explicit. `--only-missing` nu modifică
-fișierele deja existente:
+Rularea implicită (fără subcomandă, ca în `ruleaza_loga3.bat`) descarcă direct
+ambele seturi: documentele generate (fluturașii de salariu etc.) **și** rapoartele
+reale **Zeitabrechnung** (REPTIP) din `monthly/YYYY-MM/zeitprotokoll.pdf`:
 
 ```powershell
-.venv\Scripts\python loga3_downloader.py monthly `
-  --start 2024-10 --end 2026-08 --only-missing
+.venv\Scripts\python loga3_downloader.py
 ```
 
-Rularea fără subcomandă execută ambele căi: documentele dashboard și rapoartele
-lunare.
-
-Rapoartele proprietare (masca L3 „Zeitdaten”, `privateRPC`) se descarcă pe baza
-unui profil capturat. Copiați `rpc_profiles.example.json` în `rpc_profiles.json`
-(ignorat de git) și setați `LOGA_MAN`, `LOGA_AK`, `LOGA_PNR`. Profilul exemplelor
-este actualizat pentru build-ul curent (`20261204014135186`) și calculează
-automat tokenurile de dată `{{START_TOKEN}}` / `{{END_TOKEN}}` pentru fiecare
-lună:
+Echivalentul explicit, cu interval și `--only-missing`:
 
 ```powershell
-$env:LOGA_MAN = "SBK"; $env:LOGA_AK = "SBK"; $env:LOGA_PNR = "3017484"
+.venv\Scripts\python loga3_downloader.py all `
+  --start 2024-06 --end 2026-11 --only-missing
+```
+
+Rapoartele proprietare (masca L3 „Zeitdaten”, `privateRPC`) folosesc
+`rpc_profiles.json` dacă există, altfel `rpc_profiles.example.json` (actualizat
+pentru build-ul curent `20261204014135186`). Identitatea implicită este
+`SBK/SBK/3017484` și poate fi schimbată prin `LOGA_MAN`, `LOGA_AK`, `LOGA_PNR`.
+Tokenurile de dată `{{START_TOKEN}}` / `{{END_TOKEN}}` se calculează automat
+pentru fiecare lună:
+
+```powershell
 .venv\Scripts\python loga3_downloader.py reports `
-  --start 2024-10 --end 2026-08 --only-missing
+  --start 2024-06 --end 2026-11 --only-missing
 ```
+
+Comanda `monthly` rămâne disponibilă pentru varianta locală (calendar +
+`kalendarium.pdf` / `zeitprotokoll.pdf` construite cu ReportLab), dar implicit se
+folosesc rapoartele reale ale LOGA.
 
 Profilul ține, în ordine, apelurile `privateRPC` (masca se creează întâi cu
 `openMask`, apoi `actionMask`), valorile extrase (`{{MASK_INSTANCE}}`,
